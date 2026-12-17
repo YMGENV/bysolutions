@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-JNVCPGWESS"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-JNVCPGWESS');</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Admin | BY Solutions</title>
+<style>
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f5f8;color:#1c2230;font:16px/1.5 system-ui,sans-serif}
+nav{display:flex;justify-content:space-between;align-items:center;background:#10141c;color:#d4af37;padding:14px 20px;font-weight:700}
+main{max-width:640px;margin:auto;padding:20px 14px}
+h2{margin:0 0 8px;font-size:1.2rem}
+.box{background:#fff;border-radius:18px;padding:18px;margin-bottom:18px}
+details,#videos section{border-top:1px solid #dde0e8;padding:10px 0}
+summary{cursor:pointer;font-weight:700}
+label{display:block;font-size:.85rem;color:#5d667a;margin-top:8px}
+input,textarea{width:100%;padding:11px;margin-top:4px;border:1.5px solid #ccd1dd;border-radius:12px;font:inherit;background:#fff;color:inherit}
+button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:12px;background:#d4af37;color:#10141c;font:700 1rem system-ui;cursor:pointer}
+button.alt{background:#fff;border:1.5px solid #ccd1dd}
+button:disabled{opacity:.45}
+.row{display:flex;gap:8px}
+nav button{width:auto;margin:0;padding:6px 12px}
+.note{color:#5d667a;font-size:.85rem}
+#msg{position:sticky;top:8px;z-index:1;border:1.5px solid #d4af37}
+</style>
+</head>
+<body>
+<nav>BY Solutions admin<button id="out" hidden>Log out</button></nav>
+<main>
+  <p id="msg" class="box" role="status" hidden></p>
+  <div id="setup" class="box" hidden>
+    <h2>One-time setup</h2>
+    <p class="note">Choose your login and add your GitHub token. You will get a config.js file to upload.</p>
+    <input id="suser" placeholder="Username" autocapitalize="none" autocomplete="username">
+    <input id="spass" type="password" placeholder="Password (14+ characters)" autocomplete="new-password">
+    <input id="stoken" type="password" placeholder="GitHub token" autocomplete="off">
+    <button id="make">Create config.js</button>
+  </div>
+  <form id="login" class="box" hidden>
+    <h2>Admin login</h2>
+    <input id="user" placeholder="Username" autocapitalize="none" autocomplete="username">
+    <input id="pass" type="password" placeholder="Password" autocomplete="current-password">
+    <button id="signin">Log in</button>
+  </form>
+  <div id="editor" hidden>
+    <div class="box"><h2>Plans</h2><div id="plans"></div></div>
+    <div class="box">
+      <h2>Video examples</h2>
+      <p class="note">The first video shows large and wide. All others show as tall shorts.</p>
+      <div id="videos"></div>
+      <button id="add" class="alt">Add video</button>
+    </div>
+    <button id="save">Publish changes</button>
+    <div class="box" style="margin-top:18px">
+      <details><summary>Settings</summary>
+        <p class="note">Change your login or token, then upload the new config.js.</p>
+        <input id="nuser" placeholder="Username" autocapitalize="none">
+        <input id="npass" type="password" placeholder="New password (14+ characters)" autocomplete="new-password">
+        <input id="ntoken" type="password" placeholder="New GitHub token (blank keeps current)" autocomplete="off">
+        <button id="change">Create new config.js</button>
+      </details>
+    </div>
+  </div>
+</main>
+<script src="config.js"></script>
+<script>
+const C = window.ADMIN_CONFIG, $ = id => document.getElementById(id);
+const CARD = '<div class="pricing-card"';
+const RE = {
+  name: /(<h3>)([\s\S]*?)(<\/h3>)/,
+  desc: /(<p class="description">)([\s\S]*?)(<\/p>)/,
+  price: /(<div class="price"><span class="currency">₹<\/span>)([\s\S]*?)(<\/div>)/,
+  list: /(<ul[^>]*>)([\s\S]*?)(\n[ \t]*<\/ul>)/
+};
+let token = '';
+const say = t => { $('msg').textContent = t; $('msg').hidden = !t; };
+const to64 = a => btoa(String.fromCharCode(...new Uint8Array(a)));
+const from64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function makeKey(user, pass, salt) {
+  const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode(user.trim() + '\n' + pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600000}, raw, {name: 'AES-GCM', length: 256}, false, ['encrypt','decrypt']);
+}
+async function makeConfig(user, pass, newToken) {
+  if (!user.trim() || pass.length < 14 || !newToken) throw new Error('Fill in the username and token, with a password of at least 14 characters.');
+  const r = await fetch(`https://api.github.com/repos/${C.owner}/${C.repo}`, {headers: {Authorization: 'Bearer ' + newToken}});
+  if (!r.ok || !(await r.json()).permissions?.push) throw new Error('That token cannot edit this repo. Check its access.');
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({name: 'AES-GCM', iv}, await makeKey(user, pass, salt), new TextEncoder().encode(newToken));
+  const file = `window.ADMIN_CONFIG = ${JSON.stringify(C)};\nwindow.VAULT = ${JSON.stringify({salt: to64(salt), iv: to64(iv), data: to64(data)})};\n`;
+  Object.assign(document.createElement('a'), {href: URL.createObjectURL(new Blob([file], {type: 'text/javascript'})), download: 'config.js'}).click();
+  say('config.js downloaded. Upload it to your repo, wait a minute, then reload this page.');
+}
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const unesc = s => new DOMParser().parseFromString(s,'text/html').documentElement.textContent.trim();
+
+async function api(file, body) {
+  const url = `https://api.github.com/repos/${C.owner}/${C.repo}/contents/${file}` + (body ? '' : `?ref=${C.branch}`);
+  const r = await fetch(url, {method: body ? 'PUT' : 'GET', cache: 'no-store',
+    headers: {Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json'},
+    body: body && JSON.stringify(body)});
+  if (!r.ok) throw new Error(r.status === 401 ? 'That token was rejected. Check it and try again.' : `GitHub error ${r.status} on ${file}`);
+  return r.json();
+}
+async function load(file) {
+  const d = await api(file);
+  const bytes = Uint8Array.from(atob(d.content.replace(/\n/g,'')), c => c.charCodeAt(0));
+  return {sha: d.sha, text: new TextDecoder().decode(bytes)};
+}
+function b64(s) {
+  let out = '';
+  new TextEncoder().encode(s).forEach(b => out += String.fromCharCode(b));
+  return btoa(out);
+}
+function read(html) {
+  return html.split(CARD).slice(1).map(card => ({
+    name: unesc(card.match(RE.name)[2]),
+    desc: unesc(card.match(RE.desc)[2]),
+    rows: [...card.match(RE.list)[2].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map(m => {
+      const [len, price] = unesc(m[1].replace(/<\/span><span>/, ' — ')).split(/\s*(?:—\s*)?₹/);
+      return `${len.trim()} = ${price.trim()}`;
+    }).join('\n')
+  }));
+}
+function write(html, plans) {
+  const parts = html.split(CARD);
+  if (parts.length - 1 !== plans.length) throw new Error('The pages have a different number of plans.');
+  plans.forEach((p, i) => {
+    const set = (re, val) => parts[i+1] = parts[i+1].replace(re, (m, a, old, z) => a + val + z);
+    set(RE.name, esc(p.name));
+    set(RE.desc, esc(p.desc));
+    const nums = p.rows.map(r => Number(r[1].replace(/,/g,'')));
+    const lo = Math.min(...nums).toLocaleString('en-IN'), hi = Math.max(...nums).toLocaleString('en-IN');
+    set(RE.price, lo === hi ? lo : `${lo} – ${hi}`);
+    const old = parts[i+1].match(RE.list)[2];
+    const first = old.match(/<li[^>]*>/)[0], indent = old.match(/\n[ \t]*/)[0];
+    const spans = old.includes('<span>');
+    set(RE.list, p.rows.map(([len, pr]) => indent + first + (spans
+      ? `<span>${esc(len)}</span><span>₹${esc(pr)}</span>`
+      : `${esc(len)} — ₹${esc(pr)}`) + '</li>').join(''));
+  });
+  return parts.join(CARD);
+}
+const videoId = u => (u.match(/(?:youtu\.be\/|[?&]v=|youtube\.com\/(?:shorts|embed|live)\/)([\w-]{11})/) || [])[1];
+function addVideo(v = {url: '', title: ''}) {
+  const s = document.createElement('section');
+  s.innerHTML = `<label>YouTube link<input class="url" value="${esc(v.url)}"></label>
+    <label>Title<input class="title" value="${esc(v.title)}"></label>
+    <div class="row"><button class="alt up">Move up</button><button class="alt del">Remove</button></div>`;
+  s.querySelector('.up').onclick = () => s.previousElementSibling && s.parentNode.insertBefore(s, s.previousElementSibling);
+  s.querySelector('.del').onclick = () => s.remove();
+  $('videos').append(s);
+}
+function videoForm() {
+  return [...$('videos').children].map((s, i) => {
+    const url = s.querySelector('.url').value.trim();
+    const title = s.querySelector('.title').value.trim().replace(/[<>]/g,'').replace(/"/g,'”');
+    const id = videoId(url);
+    if (!id || !title) throw new Error(`Video ${i+1} needs a valid YouTube link and a title.`);
+    return {url: 'https://www.youtube.com/watch?v=' + id, title};
+  });
+}
+function form() {
+  return [...document.querySelectorAll('#plans details')].map(s => {
+    const [name, desc, rows] = [...s.querySelectorAll('input,textarea')].map(e => e.value.trim());
+    const list = rows.split('\n').filter(l => l.trim()).map(l => l.split('=').map(x => x.trim()));
+    if (!name || !list.length || list.some(r => r.length !== 2 || !r[0] || !/^\d[\d,]*$/.test(r[1])))
+      throw new Error(`Check "${name || 'unnamed plan'}": each line needs to look like 30 sec = 400`);
+    return {name, desc, rows: list};
+  });
+}
+async function open_() {
+  say('Loading…');
+  try {
+    const plans = read((await load(C.files[0])).text);
+    $('plans').innerHTML = plans.map(p => `<details><summary>${esc(p.name)}</summary>
+      <label>Plan name<input value="${esc(p.name)}"></label>
+      <label>Description<input value="${esc(p.desc)}"></label>
+      <label>Lengths and prices in ₹, one per line<textarea rows="6">${esc(p.rows)}</textarea></label>
+    </details>`).join('');
+    const videos = JSON.parse((await load('videos.json')).text);
+    $('videos').innerHTML = ''; videos.forEach(addVideo);
+    $('login').hidden = true; $('editor').hidden = $('out').hidden = false; say('');
+  } catch (e) { say(e.message); }
+}
+$('login').onsubmit = async e => {
+  e.preventDefault(); say('Logging in…');
+  try {
+    const V = window.VAULT, key = await makeKey($('user').value, $('pass').value, from64(V.salt));
+    token = new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: from64(V.iv)}, key, from64(V.data)));
+  } catch { return say('Wrong username or password.'); }
+  open_();
+};
+$('make').onclick = () => makeConfig($('suser').value, $('spass').value, $('stoken').value.trim()).catch(e => say(e.message));
+$('change').onclick = () => makeConfig($('nuser').value, $('npass').value, $('ntoken').value.trim() || token).catch(e => say(e.message));
+$('add').onclick = () => addVideo();
+$('out').onclick = () => location.reload();
+$('save').onclick = async () => {
+  $('save').disabled = true; say('Publishing…');
+  try {
+    const plans = form(), videos = videoForm(), ready = [];
+    for (const f of C.files) { const d = await load(f); ready.push([f, d, write(d.text, plans)]); }
+    const v = await load('videos.json');
+    if (JSON.stringify(JSON.parse(v.text)) !== JSON.stringify(videos))
+      ready.push(['videos.json', v, JSON.stringify(videos, null, 2) + '\n']);
+    for (const [f, d, text] of ready)
+      if (text !== d.text) await api(f, {message: `Admin: update ${f}`, content: b64(text), sha: d.sha, branch: C.branch});
+    say('Published. The live site updates in a minute or two.');
+  } catch (e) { say(e.message); }
+  $('save').disabled = false;
+};
+$(window.VAULT ? 'login' : 'setup').hidden = false;
+</script>
+</body>
+</html>
